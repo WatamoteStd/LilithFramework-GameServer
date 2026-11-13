@@ -21,6 +21,7 @@ public class WorldHolder : IWorldBroadcaster
 {
     
     private readonly Dictionary<uint, ServerUnitEntity> _peerIdToUnit = new();
+    private readonly Dictionary<ushort, ServerUnitEntity> _entityIdToUnit = new();
     private ushort _nextEntityId = 1;
     private Thread? _gameThread;
     private ConcurrentQueue<NetworkCommand> _commandsQueue = new();
@@ -71,6 +72,7 @@ public class WorldHolder : IWorldBroadcaster
     {
         ServerUnitEntity playerUnit = new ServerUnitEntity(peerId, entityId, new Vector3(0, 1, 0), team, hero);
         _peerIdToUnit[peerId] = playerUnit;
+        _entityIdToUnit[playerUnit.EntityId] = playerUnit;
 
         if (entityId >= _nextEntityId) _nextEntityId = (ushort)(entityId + 1);
         return playerUnit;
@@ -155,6 +157,41 @@ public class WorldHolder : IWorldBroadcaster
                         ArrayPool<byte>.Shared.Return(cmd.Payload);
 
                         unit.SetMoveTarget(pck.X, pck.Z);
+
+                    }
+                    break;
+
+                    case PacketTypes.C2S_AttackIntent:
+                    {
+                        
+                        if(cmd.PayloadLength == 0)
+                        {
+                            ArrayPool<byte>.Shared.Return(cmd.Payload);
+                            continue;
+                        }
+
+                        if (!_peerIdToUnit.TryGetValue(cmd.PeerId, out var attacker))
+                        {
+                            Console.WriteLine($"[WorldHolder] Attack : Can't find attack, Id:{cmd.PeerId}");
+                            ArrayPool<byte>.Shared.Return(cmd.Payload);
+                            continue;
+                        }
+
+                        C2S_AttackIntentPacket pck = default;
+                        PacketTranslator.Read(cmd.Payload.AsSpan(2, cmd.PayloadLength - 2), ref pck);
+                        ArrayPool<byte>.Shared.Return(cmd.Payload);
+
+                        if(!_entityIdToUnit.TryGetValue(pck.TargetEntityId, out var target))
+                        {
+                            Console.WriteLine($"[WorldHolder] Attack : Can't find attack, Id:{pck.TargetEntityId}");
+                            continue;
+                        }
+
+                        if(attacker.CurrentState == EntityStates.Dead || target.CurrentState == EntityStates.Dead) continue;
+                        if(attacker.EntityTeam == target.EntityTeam) continue;
+                        if(attacker == target) continue;
+
+                        attacker.SetAttackTarget(target);
 
                     }
                     break;
