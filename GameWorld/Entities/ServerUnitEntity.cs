@@ -14,16 +14,24 @@ public class ServerUnitEntity : UnitEntity
 
     public override void Update(float deltaTime)
     {
-        if (CurrentState == States.Move)
+        
+        switch(CurrentState)
         {
-            Move(deltaTime);
+            
+            case EntityStates.Move:
+                {
+                    Move(deltaTime);
+                }
+            break;
+
         }
+
     }
 
     public override void SetMoveTarget(float x, float z)
     {
         _moveTarget = new Vector3(x, Position.Y, z);
-        CurrentState = States.Move;
+        CurrentState = EntityStates.Move;
     }
 
     private void Move(float delta)
@@ -31,11 +39,10 @@ public class ServerUnitEntity : UnitEntity
         Vector3 toTarget = _moveTarget - Position;
         float distance = toTarget.Length();
 
-        // Если дошли до цели (или почти)
         if (distance < 0.1f)
         {
             Position = _moveTarget;
-            CurrentState = States.Idle;
+            CurrentState = EntityStates.Idle;
             return;
         }
 
@@ -46,7 +53,7 @@ public class ServerUnitEntity : UnitEntity
         if (step >= distance)
         {
             Position = _moveTarget;
-            CurrentState = States.Idle;
+            CurrentState = EntityStates.Idle;
         }
         else
         {

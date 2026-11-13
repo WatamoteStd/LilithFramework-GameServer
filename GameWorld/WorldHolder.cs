@@ -180,9 +180,16 @@ public class WorldHolder : IWorldBroadcaster
 
         if(_peerIdToUnit.Count > 0 && _broadcaster.HasPeers())
         {
-            BuildSnapshot();
+            BuildDeltaSnapshot();
             _broadcaster.SendToAllPeers(ref _snapshot);
         }
+
+        if(_peerIdToUnit.Count > 0 && _broadcaster.HasPeers() && _tick % 60 == 0)
+        {
+            BuildBaselineSnapshot();
+            _broadcaster.SendToAllPeers(ref _snapshot);
+        }
+
 
     }
 
@@ -231,46 +238,68 @@ public class WorldHolder : IWorldBroadcaster
 
 
     // WORLD HOLDER => NETWORK WORLD =============================
-    private void BuildSnapshot()
+    private void BuildBaselineSnapshot()
     {
         
-        int count = 0;
-        int max = S2C_WorldSnapshotPacket.MaxEntities;
+        _snapshot.Type = StateType.Baseline;
+        _snapshot.Tick = (uint)_tick;
 
-        foreach(var unit in _peerIdToUnit.Values)
+        byte index = 0;
+
+        foreach(var e in _peerIdToUnit.Values)
         {
             
-            if(count >= max)
-            {
-                Console.WriteLine($"[World] WARN: snapshot overflow, {_peerIdToUnit.Count} units, capped at max {max}");
-                break;
-            }
+            if (index >= S2C_WorldSnapshotPacket.MAX_ENTITIES) break;
 
-            ref var e = ref _snapshot.Entities[count];
+            ref var b = ref _snapshot.Baselines[index];
 
-            e.Id = unit.EntityId;
-            e.Hero = unit.Hero;
-            e.Team = unit.EntityTeam;
-            e.Flags = unit.IsDead ? EntityFlags.Dead : EntityFlags.None;
-            e.X = unit.Position.X;
-            e.Z = unit.Position.Z;
-            e.Facing = 0;
-            e.Health = (ushort)unit.Health;
-            e.MaxHealth = (ushort)unit.MaxHealth;
-            e.Mana = (ushort)unit.Mana;
-            e.MaxMana = (ushort)unit.MaxMana;
-            e.Speed = unit.Speed; 
-            e.Radius = unit.Radius;
-            e.Damage = unit.Damage;
-            e.AttackTime = unit.BasicAttackTime;
-            e.AttackRange = unit.AttackRange;
+            b.Id = e.EntityId;
+            b.Hero = e.Hero;
+            b.Team = e.EntityTeam;
+            b.MaxHealth = e.MaxHealth;
+            b.MaxMana = e.MaxMana;
+            b.Speed = e.Speed;
+            b.Radius = e.Radius;
+            b.Damage = e.Damage;
+            b.AttackTime = e.BasicAttackTime;
+            b.AttackRange = e.AttackRange;
 
-            count++;
+            index++;
 
         }
 
-        _snapshot.Count = (byte)count;
+        _snapshot.Count = index;
+
+    }
+
+    private void BuildDeltaSnapshot()
+    {
+        
+        _snapshot.Type = StateType.Delta;
         _snapshot.Tick = (uint)_tick;
+
+        byte index = 0;
+
+        foreach(var e in _peerIdToUnit.Values)
+        {
+            
+            if(index >= S2C_WorldSnapshotPacket.MAX_ENTITIES) break;
+
+            ref var d = ref _snapshot.Deltas[index];
+
+            d.Id = e.EntityId;
+            d.X = e.Position.X;
+            d.Z = e.Position.Z;
+            d.Facing = e.Rotation;
+            d.Health = e.Health;
+            d.Mana = e.Mana;
+            d.Flags = e.CurrentState == EntityStates.Dead ? EntityFlags.Dead : EntityFlags.None;
+            d.State = e.CurrentState;
+
+            index++;
+
+        }
+        _snapshot.Count = index;
 
     }
 
