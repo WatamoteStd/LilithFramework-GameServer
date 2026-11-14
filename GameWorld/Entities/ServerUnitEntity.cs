@@ -1,4 +1,5 @@
 using System.Numerics;
+using GameWorld.Projectiles;
 using Shared.GameData.Entities;
 using Shared.GameData.Units;
 using Shared.GameData.Units.Property;
@@ -7,6 +8,8 @@ namespace GameWorld.Entities;
 
 public class ServerUnitEntity : UnitEntity
 {
+
+    public event Action<ServerProjectile>? OnRangeAttackCommited;
 
     private ServerUnitEntity? _attackTarget = null;
     private float _windUpTime = 0.25f;
@@ -61,7 +64,7 @@ public class ServerUnitEntity : UnitEntity
                 }
             break;
 
-            case EntityStates.Chase: // logic after tests.
+            case EntityStates.Chase: 
                 {
                     if (_attackTarget == null) { CurrentState = EntityStates.Idle; break; }
                     _moveTarget = _attackTarget.Position;
@@ -144,7 +147,25 @@ public class ServerUnitEntity : UnitEntity
             if(_attackTarget == null) return;
             if(!IsInAttackRange(_attackTarget)) return;
 
-            _attackTarget.TakeDamage(Damage, DamageTypes.Physsical, EntityId);
+            if(AttackType == AttackTypes.Melee)
+            {
+                _attackTarget.TakeDamage(Damage, DamageTypes.Physsical, EntityId);
+            }
+            else
+            {
+                ServerProjectile prj = new ServerProjectile
+                {
+                    CasterId = EntityId,
+                    TargetId = _attackTarget.EntityId,
+                    PositionX = Position.X,
+                    PositionZ = Position.Z,
+                    Damage = this.Damage,
+                    Radius = 0.35f,
+                    Speed = 6.0f
+                };
+                OnRangeAttackCommited?.Invoke(prj);
+            }
+
             _curWindUpTime = 0;
             _currentAttackReload = BasicAttackTime;
             

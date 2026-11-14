@@ -41,8 +41,21 @@ public partial class NetworkManager
         Span<byte> buffer = stackalloc byte[1500];
         int writen = PacketTranslator.Serialize(PacketTypes.S2C_WorldSnapshot, buffer, ref pck);
 
-        if (pck.Tick % 60 == 0)
-            Console.WriteLine($"[Net] Snapshot tick={pck.Tick} count={pck.Count} peers={peers.Length} size={writen}");
+        //if (pck.Tick % 60 == 0)
+            //Console.WriteLine($"[Net] Snapshot tick={pck.Tick} count={pck.Count} peers={peers.Length} size={writen}");
+
+        for(int i = 0; i < peers.Length; i++)
+        {
+            SendTo(peers[i].Id, buffer[..writen]);
+        }
+
+    }
+    public void SendToAllPeers(ref S2C_SpawnProjectilePacket pck)
+    {
+        var peers = _reiHost.GetPeers();
+
+        Span<byte> buffer = stackalloc byte[128];
+        int writen = PacketTranslator.Serialize(PacketTypes.S2C_SpawnProjectile, buffer, ref pck);
 
         for(int i = 0; i < peers.Length; i++)
         {

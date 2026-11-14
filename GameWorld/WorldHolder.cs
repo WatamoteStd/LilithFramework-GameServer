@@ -14,6 +14,7 @@ using Entities;
 using Interfaces;
 using System.Diagnostics;
 using GameWorld.Entities;
+using GameWorld.Projectiles;
 
 namespace GameWorld;
 
@@ -43,11 +44,16 @@ public class WorldHolder : IWorldBroadcaster
 
     private S2C_WorldSnapshotPacket _snapshot = S2C_WorldSnapshotPacket.Create();
 
+    // PROJECTILES ============================
+    private ProjectileManager _prjManager;
+
     public WorldHolder(INetworkBroadcaster broadcaster)
     {
         _broadcaster = broadcaster;
         dtTicks = Stopwatch.Frequency / 60.0;
         maxAcc = 5.0 * dtTicks;
+
+        _prjManager = new ProjectileManager(1500, _entityIdToUnit);
 
         Execute();
     }
@@ -73,6 +79,8 @@ public class WorldHolder : IWorldBroadcaster
         ServerUnitEntity playerUnit = new ServerUnitEntity(peerId, entityId, new Vector3(0, 1, 0), team, hero);
         _peerIdToUnit[peerId] = playerUnit;
         _entityIdToUnit[playerUnit.EntityId] = playerUnit;
+
+        SubscribePlayerEvents(playerUnit);
 
         if (entityId >= _nextEntityId) _nextEntityId = (ushort)(entityId + 1);
         return playerUnit;
@@ -213,6 +221,8 @@ public class WorldHolder : IWorldBroadcaster
 
         }
 
+        _prjManager.Update(deltaTime);
+
         _tick++;
 
         if(_peerIdToUnit.Count > 0 && _broadcaster.HasPeers())
@@ -337,6 +347,27 @@ public class WorldHolder : IWorldBroadcaster
 
         }
         _snapshot.Count = index;
+
+    }
+
+    private void SubscribePlayerEvents(ServerUnitEntity unit)
+    {
+        
+        unit.OnRangeAttackCommited += (prj) =>
+        {
+            if(_prjManager.TrySpawn(prj, out var fullPrj))
+            {
+                S2C_SpawnProjectilePacket pck = new()
+                {
+                    CasterId = fullPrj.CasterId,
+                    TargetId = fullPrj.TargetId,
+                    Speed = fullPrj.Speed,
+                    Damage = fullPrj.Damage,
+                    ProjectileId = fullPrj.ProjectileId
+                };
+                _broadcaster.SendToAllPeers(ref pck);
+            }
+        };
 
     }
 
