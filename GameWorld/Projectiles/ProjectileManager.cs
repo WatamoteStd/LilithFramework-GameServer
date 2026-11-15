@@ -1,6 +1,7 @@
 using Shared.GameData.Units.Property;
 using GameWorld.Entities;
 using System.Numerics;
+using Shared.GameData.Entities.Classes;
 
 namespace GameWorld.Projectiles;
 
@@ -8,12 +9,12 @@ public class ProjectileManager
 {
 
     private ServerProjectile[] _prjArray;
-    private IReadOnlyDictionary<ushort, ServerUnitEntity> _entities;
+    private IReadOnlyDictionary<ushort, EntityBase> _entities;
     public ushort Count {get; private set;} = 0;
     private ushort _nextId = 1;
     private ushort _limit;
 
-    public ProjectileManager(ushort maxProjectiles, IReadOnlyDictionary<ushort, ServerUnitEntity> entitiesArray)
+    public ProjectileManager(ushort maxProjectiles, IReadOnlyDictionary<ushort, EntityBase> entitiesArray)
     {
         _limit = maxProjectiles;
         _prjArray = new ServerProjectile[maxProjectiles];

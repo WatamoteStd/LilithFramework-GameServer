@@ -22,8 +22,8 @@ public class WorldHolder : IWorldBroadcaster
 {
     
     private readonly Dictionary<uint, ServerUnitEntity> _peerIdToUnit = new();
-    private readonly Dictionary<ushort, ServerUnitEntity> _entityIdToUnit = new();
-    private ushort _nextEntityId = 1;
+    private readonly Dictionary<ushort, EntityBase> _entityIdToUnit = new();
+    private ushort _nextEntityId = 100; // 0-99 reserver for players
     private Thread? _gameThread;
     private ConcurrentQueue<NetworkCommand> _commandsQueue = new();
     private readonly ConcurrentQueue<PlayerJoinedCommand> _playerJoins = new();
@@ -68,6 +68,8 @@ public class WorldHolder : IWorldBroadcaster
         _gameThread.Name = "World-Tick";
         _gameThread.Start();
 
+        SpawnTowers();
+
     }
 
     /// <summary>
@@ -76,7 +78,10 @@ public class WorldHolder : IWorldBroadcaster
     /// </summary>
     public UnitEntity AddPlayer(uint peerId, ushort entityId, MatchTeam team, HeroId hero)
     {
-        ServerUnitEntity playerUnit = new ServerUnitEntity(peerId, entityId, new Vector3(0, 1, 0), team, hero);
+
+        Vector3 spawnPos = team == MatchTeam.Dark ? MapConstants.DARK_SPAWN : MapConstants.LIGHT_SPAWN;
+
+        ServerUnitEntity playerUnit = new ServerUnitEntity(peerId, entityId, spawnPos, team, hero);
         _peerIdToUnit[peerId] = playerUnit;
         _entityIdToUnit[playerUnit.EntityId] = playerUnit;
 
@@ -213,7 +218,7 @@ public class WorldHolder : IWorldBroadcaster
 
         }
 
-        foreach(var pair in _peerIdToUnit)
+        foreach(var pair in _entityIdToUnit)
         {
             
             var entity = pair.Value;
@@ -293,7 +298,7 @@ public class WorldHolder : IWorldBroadcaster
 
         byte index = 0;
 
-        foreach(var e in _peerIdToUnit.Values)
+        foreach(var e in _entityIdToUnit.Values)
         {
             
             if (index >= S2C_WorldSnapshotPacket.MAX_ENTITIES) break;
@@ -327,7 +332,7 @@ public class WorldHolder : IWorldBroadcaster
 
         byte index = 0;
 
-        foreach(var e in _peerIdToUnit.Values)
+        foreach(var e in _entityIdToUnit.Values)
         {
             
             if(index >= S2C_WorldSnapshotPacket.MAX_ENTITIES) break;
@@ -368,6 +373,123 @@ public class WorldHolder : IWorldBroadcaster
                 _broadcaster.SendToAllPeers(ref pck);
             }
         };
+
+    }
+
+    private void SubcribeBuildingEvents(ServerBuildingEntity tower)
+    {
+        
+        tower.OnAttackCommited += (prj) =>
+        {
+            if(_prjManager.TrySpawn(prj, out var fullPrj))
+            {
+                S2C_SpawnProjectilePacket pck = new()
+                {
+                    CasterId = fullPrj.CasterId,
+                    TargetId = fullPrj.TargetId,
+                    Speed = fullPrj.Speed,
+                    Damage = fullPrj.Damage,
+                    ProjectileId = fullPrj.ProjectileId
+                };
+                _broadcaster.SendToAllPeers(ref pck);
+            }
+        };
+
+    }
+
+    private EntityBase? FindClosesEnemy(Vector3 pos, float range, MatchTeam myTeam)
+    {
+        
+        EntityBase closest = null!;
+        float minDistSq = range * range;
+
+        foreach(var unit in _entityIdToUnit.Values)
+        {
+            
+            if(unit.EntityTeam == myTeam || unit.CurrentState == EntityStates.Dead || unit is not ServerUnitEntity) continue;
+
+            float distSq = Vector3.DistanceSquared(pos, unit.Position);
+            if(distSq < minDistSq)
+            {
+                minDistSq = distSq;
+                closest = unit;
+            }
+
+        }
+        return closest;
+
+    }
+
+    public void SpawnTowers()
+    {
+        
+        var tower_light_1 = new ServerBuildingEntity(
+            entityId: _nextEntityId++,
+            spawnPos: MapConstants.LIGHT_MID_T1_POS,
+            team: MatchTeam.Light,
+            unit: HeroId.TowerLight1,
+            towerRole: ServerBuildingEntity.TowerType.Outside_1,
+            findTarget: FindClosesEnemy
+        );
+        var tower_light_2 = new ServerBuildingEntity(
+            entityId: _nextEntityId++,
+            spawnPos: MapConstants.LIGHT_MID_T2_POS,
+            team: MatchTeam.Light,
+            unit: HeroId.TowerLight2,
+            towerRole: ServerBuildingEntity.TowerType.Outside_2,
+            findTarget: FindClosesEnemy
+        );
+        var tower_light_3 = new ServerBuildingEntity(
+            entityId: _nextEntityId++,
+            spawnPos: MapConstants.LIGHT_MID_T3_POS,
+            team: MatchTeam.Light,
+            unit: HeroId.TowerLight3,
+            towerRole: ServerBuildingEntity.TowerType.Outside_3,
+            findTarget: FindClosesEnemy
+        );
+
+        _entityIdToUnit.Add(tower_light_1.EntityId, tower_light_1);
+        _entityIdToUnit.Add(tower_light_2.EntityId, tower_light_2);
+        _entityIdToUnit.Add(tower_light_3.EntityId, tower_light_3);
+
+        SubcribeBuildingEvents(tower_light_1);
+        SubcribeBuildingEvents(tower_light_2);
+        SubcribeBuildingEvents(tower_light_3);
+
+        // DARK TEAN
+
+        var tower_dark_1 = new ServerBuildingEntity(
+            entityId: _nextEntityId++,
+            spawnPos: MapConstants.DARK_MID_T1_POS,
+            team: MatchTeam.Dark,
+            unit: HeroId.TowerDark1,
+            towerRole: ServerBuildingEntity.TowerType.Outside_1,
+            findTarget: FindClosesEnemy
+        );
+        var tower_dark_2 = new ServerBuildingEntity(
+            entityId: _nextEntityId++,
+            spawnPos: MapConstants.DARK_MID_T2_POS,
+            team: MatchTeam.Dark,
+            unit: HeroId.TowerDark2,
+            towerRole: ServerBuildingEntity.TowerType.Outside_2,
+            findTarget: FindClosesEnemy
+        );
+        var tower_dark_3 = new ServerBuildingEntity(
+            entityId: _nextEntityId++,
+            spawnPos: MapConstants.DARK_MID_T3_POS,
+            team: MatchTeam.Dark,
+            unit: HeroId.TowerDark3,
+            towerRole: ServerBuildingEntity.TowerType.Outside_3,
+            findTarget: FindClosesEnemy
+        );
+
+        _entityIdToUnit.Add(tower_dark_1.EntityId, tower_dark_1);
+        _entityIdToUnit.Add(tower_dark_2.EntityId, tower_dark_2);
+        _entityIdToUnit.Add(tower_dark_3.EntityId, tower_dark_3);
+
+        SubcribeBuildingEvents(tower_dark_1);
+        SubcribeBuildingEvents(tower_dark_2);
+        SubcribeBuildingEvents(tower_dark_3);
 
     }
 

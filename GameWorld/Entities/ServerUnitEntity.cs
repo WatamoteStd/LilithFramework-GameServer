@@ -1,6 +1,7 @@
 using System.Numerics;
 using GameWorld.Projectiles;
 using Shared.GameData.Entities;
+using Shared.GameData.Entities.Classes;
 using Shared.GameData.Units;
 using Shared.GameData.Units.Property;
 
@@ -11,7 +12,7 @@ public class ServerUnitEntity : UnitEntity
 
     public event Action<ServerProjectile>? OnRangeAttackCommited;
 
-    private ServerUnitEntity? _attackTarget = null;
+    private EntityBase? _attackTarget = null;
     private float _windUpTime = 0.25f;
     private float _curWindUpTime;
     private float _currentAttackReload = 0.0f;
@@ -113,28 +114,13 @@ public class ServerUnitEntity : UnitEntity
         }
     }
 
-    public void SetAttackTarget(ServerUnitEntity target)
+    public void SetAttackTarget(EntityBase target)
     {
         
         if(target is null) return;
 
         _attackTarget = target;
         CurrentState = EntityStates.Attack;
-    }
-
-    public bool IsInAttackRange(ServerUnitEntity target)
-    {
-        
-        float dx = target.Position.X - Position.X;
-        float dz = target.Position.Z - Position.Z;
-
-        float distSquared = (dx * dx) + (dz * dz);
-        
-        float effectiveRange = AttackRange + Radius + target.Radius;
-        float rangeSqueared = effectiveRange * effectiveRange;
-
-        return distSquared <= rangeSqueared;
-
     }
 
     public void CommitAttack(float delta)
