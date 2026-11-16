@@ -1,7 +1,6 @@
 using Shared.Packets.UDP;
 using System.Collections.Concurrent;
 using System.Numerics;
-using System.Threading.Channels;
 using GameWorld.Commands;
 using Shared.GameData.Entities;
 using Shared.GameData.Entities.Classes;
@@ -15,10 +14,11 @@ using Interfaces;
 using System.Diagnostics;
 using GameWorld.Entities;
 using GameWorld.Projectiles;
+using Shared.GameData.Entities.Settings;
 
 namespace GameWorld;
 
-public class WorldHolder : IWorldBroadcaster
+public partial class WorldHolder : IWorldBroadcaster
 {
     
     private readonly Dictionary<uint, ServerUnitEntity> _peerIdToUnit = new();
@@ -42,10 +42,18 @@ public class WorldHolder : IWorldBroadcaster
 
     // NETWORKING ==============================================
 
-    private S2C_WorldSnapshotPacket _snapshot = S2C_WorldSnapshotPacket.Create();
+    private Dictionary<uint, PeerSnapshot> _peerIdToSnapshot = new();
+    private readonly List<EntityBase> _activeEntities = new();
+    private readonly List<EntityBase> _urgentEntities = new();
+
 
     // PROJECTILES ============================
     private ProjectileManager _prjManager;
+    // CREEPS =====================
+    private float _waveSpawnTime = 180;
+    private float _currentWaveSpawnTime = 180.0f;
+
+
 
     public WorldHolder(INetworkBroadcaster broadcaster)
     {
@@ -62,13 +70,15 @@ public class WorldHolder : IWorldBroadcaster
     {
         _clock.Start();
 
+        SpawnTowers();
+        SpawnCreepWave();
+
         _isRunning = true;
         _gameThread = new Thread(Update);
         _gameThread.IsBackground = true;
         _gameThread.Name = "World-Tick";
         _gameThread.Start();
 
-        SpawnTowers();
 
     }
 
@@ -81,9 +91,17 @@ public class WorldHolder : IWorldBroadcaster
 
         Vector3 spawnPos = team == MatchTeam.Dark ? MapConstants.DARK_SPAWN : MapConstants.LIGHT_SPAWN;
 
-        ServerUnitEntity playerUnit = new ServerUnitEntity(peerId, entityId, spawnPos, team, hero);
+        ServerUnitEntity playerUnit = new ServerUnitEntity(entityId, spawnPos, team, hero);
+
         _peerIdToUnit[peerId] = playerUnit;
-        _entityIdToUnit[playerUnit.EntityId] = playerUnit;
+        _peerIdToSnapshot[peerId] = new PeerSnapshot
+        {
+            PeerId = peerId,
+            Entity = playerUnit,
+            Packet = S2C_WorldSnapshotPacket.Create()
+        };
+
+        RegisterEntity(playerUnit);
 
         SubscribePlayerEvents(playerUnit);
 
@@ -218,28 +236,58 @@ public class WorldHolder : IWorldBroadcaster
 
         }
 
-        foreach(var pair in _entityIdToUnit)
+        if(_urgentEntities.Count > 0)
         {
-            
-            var entity = pair.Value;
-            entity.Update(FIXED_DELTA_TIME);
+            BuildBaselineSnapshot(urgentSnap: true);
 
+            foreach(var pair in _peerIdToSnapshot)
+            {
+                if (pair.Value.Packet.Count > 0)
+                {
+                    _broadcaster.SendToPeer(pair.Key, ref pair.Value.Packet);
+                }
+            }
+            _urgentEntities.Clear();
+        }
+
+        for(int i = 0; i < _activeEntities.Count; i++)
+        {
+            _activeEntities[i].Update(FIXED_DELTA_TIME);
         }
 
         _prjManager.Update(deltaTime);
+
+        _currentWaveSpawnTime -= deltaTime;
+        if(_currentWaveSpawnTime <= 0)
+        {
+            SpawnCreepWave();
+            _currentWaveSpawnTime = _waveSpawnTime;
+        }
 
         _tick++;
 
         if(_peerIdToUnit.Count > 0 && _broadcaster.HasPeers())
         {
             BuildDeltaSnapshot();
-            _broadcaster.SendToAllPeers(ref _snapshot);
+            foreach(var pair in _peerIdToSnapshot)
+            {
+                if (pair.Value.Packet.Count > 0)
+                {
+                    _broadcaster.SendToPeer(pair.Key, ref pair.Value.Packet);
+                }
+            }
         }
 
         if(_peerIdToUnit.Count > 0 && _broadcaster.HasPeers() && _tick % 60 == 0)
         {
             BuildBaselineSnapshot();
-            _broadcaster.SendToAllPeers(ref _snapshot);
+            foreach(var pair in _peerIdToSnapshot)
+            {
+                if (pair.Value.Packet.Count > 0)
+                {
+                    _broadcaster.SendToPeer(pair.Key, ref pair.Value.Packet);
+                }
+            }
         }
 
 
@@ -287,74 +335,113 @@ public class WorldHolder : IWorldBroadcaster
         }
     }
 
-
-
-    // WORLD HOLDER => NETWORK WORLD =============================
-    private void BuildBaselineSnapshot()
+    private void BuildBaselineSnapshot(bool urgentSnap = false)
     {
-        
-        _snapshot.Type = StateType.Baseline;
-        _snapshot.Tick = (uint)_tick;
-
-        byte index = 0;
-
-        foreach(var e in _entityIdToUnit.Values)
+    
+        foreach(var pair in _peerIdToSnapshot)
         {
-            
-            if (index >= S2C_WorldSnapshotPacket.MAX_ENTITIES) break;
-
-            ref var b = ref _snapshot.Baselines[index];
-
-            b.Id = e.EntityId;
-            b.Hero = e.Hero;
-            b.Team = e.EntityTeam;
-            b.MaxHealth = e.MaxHealth;
-            b.MaxMana = e.MaxMana;
-            b.Speed = e.Speed;
-            b.Radius = e.Radius;
-            b.Damage = e.Damage;
-            b.AttackTime = e.BasicAttackTime;
-            b.AttackRange = e.AttackRange;
-
-            index++;
-
+            var snap = pair.Value;
+            snap.Packet.Count = 0;
+            snap.WriteIndex = 0;
         }
 
-        _snapshot.Count = index;
 
+        var usedList = urgentSnap ? _urgentEntities : _activeEntities;
+
+    
+        foreach(var pair in _peerIdToSnapshot)
+        {
+            var snap = pair.Value;
+            snap.Packet.Type = StateType.Baseline;
+            snap.Packet.Tick = (uint)_tick;
+
+            float sendRadius = snap.Entity.FieldOfView * AoIParams.SERVER_FOV_MULTIPLAYER;
+            float sendRadiusSq = sendRadius * sendRadius;
+
+            for(int i = 0; i < usedList.Count; i++)
+            {
+                var entity = usedList[i];
+
+
+            if(snap.WriteIndex >= S2C_WorldSnapshotPacket.MAX_ENTITIES) break;
+
+
+            if(entity.CurrentState == EntityStates.Dead) continue;
+
+
+            bool isAlly = entity.EntityTeam == snap.Entity.EntityTeam;
+            bool inRange = Vector3.DistanceSquared(snap.Entity.Position, entity.Position) <= sendRadiusSq;
+
+
+            if (!isAlly && !inRange) continue;
+
+
+            ref var b = ref snap.Packet.Baselines[snap.WriteIndex];
+            b.Id = entity.EntityId;
+            b.AttackTime = entity.BasicAttackTime;
+            b.AttackRange = entity.AttackRange;
+            b.Damage = entity.Damage;
+            b.Hero = entity.Hero;
+            b.MaxHealth = entity.MaxHealth;
+            b.MaxMana = entity.MaxMana;
+            b.Radius = entity.Radius;
+            b.Speed = entity.Speed;
+            b.Team = entity.EntityTeam;
+
+            snap.WriteIndex++;
+        }
+        snap.Packet.Count = snap.WriteIndex;
     }
+}
 
     private void BuildDeltaSnapshot()
     {
-        
-        _snapshot.Type = StateType.Delta;
-        _snapshot.Tick = (uint)_tick;
-
-        byte index = 0;
-
-        foreach(var e in _entityIdToUnit.Values)
+    
+        foreach(var pair in _peerIdToSnapshot)
         {
-            
-            if(index >= S2C_WorldSnapshotPacket.MAX_ENTITIES) break;
-
-            ref var d = ref _snapshot.Deltas[index];
-
-            d.Id = e.EntityId;
-            d.X = e.Position.X;
-            d.Z = e.Position.Z;
-            d.Facing = e.Rotation;
-            d.Health = e.Health;
-            d.Mana = e.Mana;
-            d.Flags = e.CurrentState == EntityStates.Dead ? EntityFlags.Dead : EntityFlags.None;
-            d.State = e.CurrentState;
-
-            index++;
-
+            pair.Value.Packet.Count = 0;
+            pair.Value.WriteIndex = 0;
         }
-        _snapshot.Count = index;
 
+
+        foreach(var pair in _peerIdToSnapshot)
+        {
+            var snap = pair.Value;
+            snap.Packet.Type = StateType.Delta;
+            snap.Packet.Tick = (uint)_tick;
+
+            float sendRadius = snap.Entity.FieldOfView * AoIParams.SERVER_FOV_MULTIPLAYER;
+            float sendRadiusSq = sendRadius * sendRadius;
+
+            for(int i = 0; i < _activeEntities.Count; i++)
+            {
+                var entity = _activeEntities[i];
+
+            
+            if(snap.WriteIndex >= S2C_WorldSnapshotPacket.MAX_ENTITIES) break;
+
+            
+            bool isAlly = entity.EntityTeam == snap.Entity.EntityTeam;
+            bool inRange = Vector3.DistanceSquared(snap.Entity.Position, entity.Position) <= sendRadiusSq;
+
+            if (!isAlly && !inRange) continue;
+
+            ref var d = ref snap.Packet.Deltas[snap.WriteIndex];
+            d.Id = entity.EntityId;
+            d.X = entity.Position.X;
+            d.Z = entity.Position.Z;
+            d.Facing = entity.Rotation;
+            d.Health = entity.Health;
+            d.Mana = entity.Mana;
+            d.Flags = entity.CurrentState == EntityStates.Dead ? EntityFlags.Dead : EntityFlags.None;
+            d.State = entity.CurrentState;
+
+            snap.WriteIndex++;
+        }
+        
+        snap.Packet.Count = snap.WriteIndex;
     }
-
+}
     private void SubscribePlayerEvents(ServerUnitEntity unit)
     {
         
@@ -406,7 +493,7 @@ public class WorldHolder : IWorldBroadcaster
         foreach(var unit in _entityIdToUnit.Values)
         {
             
-            if(unit.EntityTeam == myTeam || unit.CurrentState == EntityStates.Dead || unit is not ServerUnitEntity) continue;
+            if(unit.EntityTeam == myTeam || unit.CurrentState == EntityStates.Dead) continue;
 
             float distSq = Vector3.DistanceSquared(pos, unit.Position);
             if(distSq < minDistSq)
@@ -420,76 +507,40 @@ public class WorldHolder : IWorldBroadcaster
 
     }
 
-    public void SpawnTowers()
+    private void RegisterEntity(EntityBase entity)
     {
         
-        var tower_light_1 = new ServerBuildingEntity(
-            entityId: _nextEntityId++,
-            spawnPos: MapConstants.LIGHT_MID_T1_POS,
-            team: MatchTeam.Light,
-            unit: HeroId.TowerLight1,
-            towerRole: ServerBuildingEntity.TowerType.Outside_1,
-            findTarget: FindClosesEnemy
-        );
-        var tower_light_2 = new ServerBuildingEntity(
-            entityId: _nextEntityId++,
-            spawnPos: MapConstants.LIGHT_MID_T2_POS,
-            team: MatchTeam.Light,
-            unit: HeroId.TowerLight2,
-            towerRole: ServerBuildingEntity.TowerType.Outside_2,
-            findTarget: FindClosesEnemy
-        );
-        var tower_light_3 = new ServerBuildingEntity(
-            entityId: _nextEntityId++,
-            spawnPos: MapConstants.LIGHT_MID_T3_POS,
-            team: MatchTeam.Light,
-            unit: HeroId.TowerLight3,
-            towerRole: ServerBuildingEntity.TowerType.Outside_3,
-            findTarget: FindClosesEnemy
-        );
+        _entityIdToUnit.Add(entity.EntityId, entity);
+        _activeEntities.Add(entity);
+        _urgentEntities.Add(entity);
 
-        _entityIdToUnit.Add(tower_light_1.EntityId, tower_light_1);
-        _entityIdToUnit.Add(tower_light_2.EntityId, tower_light_2);
-        _entityIdToUnit.Add(tower_light_3.EntityId, tower_light_3);
+    }
+    private void RegisterEntity(EntityBase entity, EntityBase entity2)
+    {
+        
+        _entityIdToUnit.Add(entity.EntityId, entity);
+        _activeEntities.Add(entity);
+        _urgentEntities.Add(entity);
 
-        SubcribeBuildingEvents(tower_light_1);
-        SubcribeBuildingEvents(tower_light_2);
-        SubcribeBuildingEvents(tower_light_3);
+        _entityIdToUnit.Add(entity2.EntityId, entity2);
+        _activeEntities.Add(entity2);
+        _urgentEntities.Add(entity2);
 
-        // DARK TEAN
+    }
+    private void RegisterEntity(EntityBase entity, EntityBase entity2, EntityBase entity3)
+    {
+        
+        _entityIdToUnit.Add(entity.EntityId, entity);
+        _activeEntities.Add(entity);
+        _urgentEntities.Add(entity);
 
-        var tower_dark_1 = new ServerBuildingEntity(
-            entityId: _nextEntityId++,
-            spawnPos: MapConstants.DARK_MID_T1_POS,
-            team: MatchTeam.Dark,
-            unit: HeroId.TowerDark1,
-            towerRole: ServerBuildingEntity.TowerType.Outside_1,
-            findTarget: FindClosesEnemy
-        );
-        var tower_dark_2 = new ServerBuildingEntity(
-            entityId: _nextEntityId++,
-            spawnPos: MapConstants.DARK_MID_T2_POS,
-            team: MatchTeam.Dark,
-            unit: HeroId.TowerDark2,
-            towerRole: ServerBuildingEntity.TowerType.Outside_2,
-            findTarget: FindClosesEnemy
-        );
-        var tower_dark_3 = new ServerBuildingEntity(
-            entityId: _nextEntityId++,
-            spawnPos: MapConstants.DARK_MID_T3_POS,
-            team: MatchTeam.Dark,
-            unit: HeroId.TowerDark3,
-            towerRole: ServerBuildingEntity.TowerType.Outside_3,
-            findTarget: FindClosesEnemy
-        );
+        _entityIdToUnit.Add(entity2.EntityId, entity2);
+        _activeEntities.Add(entity2);
+        _urgentEntities.Add(entity2);
 
-        _entityIdToUnit.Add(tower_dark_1.EntityId, tower_dark_1);
-        _entityIdToUnit.Add(tower_dark_2.EntityId, tower_dark_2);
-        _entityIdToUnit.Add(tower_dark_3.EntityId, tower_dark_3);
-
-        SubcribeBuildingEvents(tower_dark_1);
-        SubcribeBuildingEvents(tower_dark_2);
-        SubcribeBuildingEvents(tower_dark_3);
+        _entityIdToUnit.Add(entity3.EntityId, entity3);
+        _activeEntities.Add(entity3);
+        _urgentEntities.Add(entity3);
 
     }
 

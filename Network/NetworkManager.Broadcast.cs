@@ -32,6 +32,16 @@ public partial class NetworkManager
         SendTo(peerId, buffer[..length]);
     }
 
+    public void SendToPeer(uint peerId, ref S2C_WorldSnapshotPacket pck)
+    {
+        
+        Span<byte> buffer = stackalloc byte[1500];
+        int length = PacketTranslator.Serialize(PacketTypes.S2C_WorldSnapshot, buffer, ref pck);
+
+        SendTo(peerId, buffer[..length]);
+
+    }
+
 
     public void SendToAllPeers(ref S2C_WorldSnapshotPacket pck)
     {

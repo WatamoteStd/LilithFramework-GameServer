@@ -12,20 +12,24 @@ public class ServerUnitEntity : UnitEntity
 
     public event Action<ServerProjectile>? OnRangeAttackCommited;
 
-    private EntityBase? _attackTarget = null;
-    private float _windUpTime = 0.25f;
-    private float _curWindUpTime;
-    private float _currentAttackReload = 0.0f;
-    public ServerUnitEntity(ulong playerIdentif, ushort entityId, Vector3 spawnPos, MatchTeam team, HeroId hero = HeroId.None, byte rotation = 0) 
-        : base (playerIdentif, entityId, spawnPos, team, hero, rotation)
+    public ServerUnitEntity(ushort entityId, Vector3 spawnPos, MatchTeam team, HeroId hero = HeroId.None, byte rotation = 0) 
+        : base (entityId, spawnPos, team, hero, rotation)
     {
         
-        Console.WriteLine($"[UnitId:{EntityId}] :  BasicAttackTime:{BasicAttackTime} sec");
 
     }
 
     public override void Update(float deltaTime)
     {
+
+        if(CurrentState == EntityStates.Dead)
+        {
+            _curRespawnTime -= deltaTime;
+            if(_curRespawnTime <= 0.0f)
+            {
+                Respawn();
+            }
+        }
         _currentAttackReload -= deltaTime;
         
         switch(CurrentState)
@@ -67,13 +71,7 @@ public class ServerUnitEntity : UnitEntity
 
             case EntityStates.Chase: 
                 {
-                    if (_attackTarget == null) { CurrentState = EntityStates.Idle; break; }
-                    _moveTarget = _attackTarget.Position;
-                    Move(deltaTime);
-                    if (IsInAttackRange(_attackTarget)) 
-                    {
-                        CurrentState = EntityStates.Attack;
-                    }
+                    Chase(deltaTime);
                 }
             break;
 
@@ -87,7 +85,24 @@ public class ServerUnitEntity : UnitEntity
         CurrentState = EntityStates.Move;
     }
 
-    private void Move(float delta)
+    protected virtual void Chase(float delta)
+    {
+        
+        if (_attackTarget == null)
+        {
+            CurrentState = EntityStates.Idle;
+            return;
+        }
+        _moveTarget = _attackTarget.Position;
+        Move(delta);
+        if (IsInAttackRange(_attackTarget)) 
+        {
+            CurrentState = EntityStates.Attack;
+        }
+
+    }
+
+    protected void Move(float delta)
     {
         Vector3 toTarget = _moveTarget - Position;
         float distance = toTarget.Length();
@@ -131,7 +146,11 @@ public class ServerUnitEntity : UnitEntity
         {
             
             if(_attackTarget == null) return;
-            if(!IsInAttackRange(_attackTarget)) return;
+            if(!IsInAttackRange(_attackTarget))
+            {
+                _curWindUpTime = _windUpTime;
+                return;
+            }
 
             if(AttackType == AttackTypes.Melee)
             {
