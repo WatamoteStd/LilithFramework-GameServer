@@ -41,18 +41,10 @@ public class ServerLineCreepEntity : UnitEntity
 
     public override void Update(float deltaTime)
     {
+        if (CurrentState == EntityStates.Dead) return;
 
         _currentAttackReload -= deltaTime;
-
-        if(CurrentState == EntityStates.Dead)
-        {
-            _curRespawnTime -= deltaTime;
-            if(_curRespawnTime <= 0)
-            {
-                Respawn();
-            }
-            return;
-        }
+        Regenerate(deltaTime);
 
         _curHearthTime -= deltaTime;
         if(_curHearthTime <= 0)
@@ -81,6 +73,7 @@ public class ServerLineCreepEntity : UnitEntity
                     if(_attackTarget == null || _attackTarget.CurrentState == EntityStates.Dead)
                     {
                         _attackTarget = null;
+                        _moveTarget = _pathArray[_currentWaypointIndex];
                         CurrentState = EntityStates.Move;
                         return;
                     }
@@ -91,7 +84,7 @@ public class ServerLineCreepEntity : UnitEntity
                         MoveToTarget(deltaTime);
                         return;
                     }
-
+                    _curWindUpTime = 0;
                     CurrentState = EntityStates.Attack;
 
                 }
@@ -173,6 +166,10 @@ public class ServerLineCreepEntity : UnitEntity
 
         if(_attackTarget == null)
         {
+            if(CurrentState != EntityStates.Move)
+            {
+                _moveTarget = _pathArray[_currentWaypointIndex];
+            }
             CurrentState = EntityStates.Move;
             return;
         } 
@@ -206,13 +203,13 @@ public class ServerLineCreepEntity : UnitEntity
 
             if(AttackType == AttackTypes.Melee)
             {
-                _attackTarget.TakeDamage(Damage, DamageTypes.Physsical, EntityId);
+                _attackTarget.TakeDamage(Damage, DamageTypes.Physsical, this);
             }
             else
             {
                 ServerProjectile prj = new ServerProjectile
                 {
-                    CasterId = EntityId,
+                    Caster = this,
                     TargetId = _attackTarget.EntityId,
                     PositionX = Position.X,
                     PositionZ = Position.Z,
@@ -231,22 +228,22 @@ public class ServerLineCreepEntity : UnitEntity
 
     protected void NextWaypoint()
     {
-        _currentWaypointIndex++;
 
-        if(_currentWaypointIndex >= _pathArray.Length)
+        if(_currentWaypointIndex + 1 >= _pathArray.Length)
         {
-            _currentWaypointIndex = 0; // just for test
+            _moveTarget = _pathArray[_currentWaypointIndex];
+            CurrentState = EntityStates.Idle;
+            return;
         }
+        _currentWaypointIndex++;
         _moveTarget = _pathArray[_currentWaypointIndex];
 
     }
 
     public override void Respawn()
     {
-        base.Respawn();
-        _currentWaypointIndex = 0;
+        
     }
-    
     
 
 }

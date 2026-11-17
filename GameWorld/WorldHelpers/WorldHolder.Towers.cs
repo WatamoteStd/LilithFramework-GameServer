@@ -1,4 +1,5 @@
 
+using System.Numerics;
 using Entities;
 using GameWorld.Entities;
 using Shared.GameData.Units;
@@ -8,76 +9,68 @@ namespace GameWorld;
 
 public partial class WorldHolder
 {
-    
+
+    /// <summary>
+    /// Three towers per lane per team: mid uses the hand placed positions, the
+    /// side lanes use the ones derived from the lane waypoints in MapConstants.
+    /// </summary>
     public void SpawnTowers()
     {
-        
-        var tower_light_1 = new ServerBuildingEntity(
-            entityId: _nextEntityId++,
-            spawnPos: MapConstants.LIGHT_MID_T1_POS,
-            team: MatchTeam.Light,
-            unit: HeroId.TowerLight1,
-            towerRole: ServerBuildingEntity.TowerType.Outside_1,
-            findTarget: FindClosesEnemy
-        );
-        var tower_light_2 = new ServerBuildingEntity(
-            entityId: _nextEntityId++,
-            spawnPos: MapConstants.LIGHT_MID_T2_POS,
-            team: MatchTeam.Light,
-            unit: HeroId.TowerLight2,
-            towerRole: ServerBuildingEntity.TowerType.Outside_2,
-            findTarget: FindClosesEnemy
-        );
-        var tower_light_3 = new ServerBuildingEntity(
-            entityId: _nextEntityId++,
-            spawnPos: MapConstants.LIGHT_MID_T3_POS,
-            team: MatchTeam.Light,
-            unit: HeroId.TowerLight3,
-            towerRole: ServerBuildingEntity.TowerType.Outside_3,
-            findTarget: FindClosesEnemy
-        );
 
-        RegisterEntity(tower_light_1, tower_light_2, tower_light_3);
+        SpawnTowerLine(MatchTeam.Light,
+            MapConstants.LIGHT_TOP_T1_POS, MapConstants.LIGHT_TOP_T2_POS, MapConstants.LIGHT_TOP_T3_POS);
+        SpawnTowerLine(MatchTeam.Light,
+            MapConstants.LIGHT_MID_T1_POS, MapConstants.LIGHT_MID_T2_POS, MapConstants.LIGHT_MID_T3_POS);
+        SpawnTowerLine(MatchTeam.Light,
+            MapConstants.LIGHT_BOTTOM_T1_POS, MapConstants.LIGHT_BOTTOM_T2_POS, MapConstants.LIGHT_BOTTOM_T3_POS);
 
-        SubcribeBuildingEvents(tower_light_1);
-        SubcribeBuildingEvents(tower_light_2);
-        SubcribeBuildingEvents(tower_light_3);
-
-        // DARK TEAN
-
-        var tower_dark_1 = new ServerBuildingEntity(
-            entityId: _nextEntityId++,
-            spawnPos: MapConstants.DARK_MID_T1_POS,
-            team: MatchTeam.Dark,
-            unit: HeroId.TowerDark1,
-            towerRole: ServerBuildingEntity.TowerType.Outside_1,
-            findTarget: FindClosesEnemy
-        );
-        var tower_dark_2 = new ServerBuildingEntity(
-            entityId: _nextEntityId++,
-            spawnPos: MapConstants.DARK_MID_T2_POS,
-            team: MatchTeam.Dark,
-            unit: HeroId.TowerDark2,
-            towerRole: ServerBuildingEntity.TowerType.Outside_2,
-            findTarget: FindClosesEnemy
-        );
-        var tower_dark_3 = new ServerBuildingEntity(
-            entityId: _nextEntityId++,
-            spawnPos: MapConstants.DARK_MID_T3_POS,
-            team: MatchTeam.Dark,
-            unit: HeroId.TowerDark3,
-            towerRole: ServerBuildingEntity.TowerType.Outside_3,
-            findTarget: FindClosesEnemy
-        );
-
-        RegisterEntity(tower_dark_1, tower_dark_2, tower_dark_3);
-
-        SubcribeBuildingEvents(tower_dark_1);
-        SubcribeBuildingEvents(tower_dark_2);
-        SubcribeBuildingEvents(tower_dark_3);
+        SpawnTowerLine(MatchTeam.Dark,
+            MapConstants.DARK_TOP_T1_POS, MapConstants.DARK_TOP_T2_POS, MapConstants.DARK_TOP_T3_POS);
+        SpawnTowerLine(MatchTeam.Dark,
+            MapConstants.DARK_MID_T1_POS, MapConstants.DARK_MID_T2_POS, MapConstants.DARK_MID_T3_POS);
+        SpawnTowerLine(MatchTeam.Dark,
+            MapConstants.DARK_BOTTOM_T1_POS, MapConstants.DARK_BOTTOM_T2_POS, MapConstants.DARK_BOTTOM_T3_POS);
 
     }
 
+    private void SpawnTowerLine(MatchTeam team, Vector3 t1Pos, Vector3 t2Pos, Vector3 t3Pos)
+    {
 
+        HeroId hero1 = team == MatchTeam.Light ? HeroId.TowerLight1 : HeroId.TowerDark1;
+        HeroId hero2 = team == MatchTeam.Light ? HeroId.TowerLight2 : HeroId.TowerDark2;
+        HeroId hero3 = team == MatchTeam.Light ? HeroId.TowerLight3 : HeroId.TowerDark3;
+
+        var tower1 = new ServerBuildingEntity(
+            entityId: _nextEntityId++,
+            spawnPos: t1Pos,
+            team: team,
+            unit: hero1,
+            towerRole: ServerBuildingEntity.TowerType.Outside_1,
+            findTarget: FindClosesEnemy
+        );
+        var tower2 = new ServerBuildingEntity(
+            entityId: _nextEntityId++,
+            spawnPos: t2Pos,
+            team: team,
+            unit: hero2,
+            towerRole: ServerBuildingEntity.TowerType.Outside_2,
+            findTarget: FindClosesEnemy
+        );
+        var tower3 = new ServerBuildingEntity(
+            entityId: _nextEntityId++,
+            spawnPos: t3Pos,
+            team: team,
+            unit: hero3,
+            towerRole: ServerBuildingEntity.TowerType.Outside_3,
+            findTarget: FindClosesEnemy
+        );
+
+        RegisterEntity(tower1, tower2, tower3);
+
+        SubcribeBuildingEvents(tower1);
+        SubcribeBuildingEvents(tower2);
+        SubcribeBuildingEvents(tower3);
+
+    }
 
 }

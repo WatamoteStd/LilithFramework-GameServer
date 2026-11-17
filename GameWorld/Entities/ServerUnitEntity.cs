@@ -1,5 +1,6 @@
 using System.Numerics;
 using GameWorld.Projectiles;
+using Shared.GameData;
 using Shared.GameData.Entities;
 using Shared.GameData.Entities.Classes;
 using Shared.GameData.Units;
@@ -28,8 +29,12 @@ public class ServerUnitEntity : UnitEntity
             if(_curRespawnTime <= 0.0f)
             {
                 Respawn();
+                return;
             }
         }
+
+        Regenerate(deltaTime);
+
         _currentAttackReload -= deltaTime;
         
         switch(CurrentState)
@@ -154,19 +159,19 @@ public class ServerUnitEntity : UnitEntity
 
             if(AttackType == AttackTypes.Melee)
             {
-                _attackTarget.TakeDamage(Damage, DamageTypes.Physsical, EntityId);
+                _attackTarget.TakeDamage(Damage, DamageTypes.Physsical, this);
             }
             else
             {
                 ServerProjectile prj = new ServerProjectile
                 {
-                    CasterId = EntityId,
+                    Caster = this,
                     TargetId = _attackTarget.EntityId,
                     PositionX = Position.X,
                     PositionZ = Position.Z,
                     Damage = this.Damage,
-                    Radius = 0.35f,
-                    Speed = 6.0f
+                    Radius = 1.2f,
+                    Speed = 14.0f
                 };
                 OnRangeAttackCommited?.Invoke(prj);
             }
@@ -176,6 +181,11 @@ public class ServerUnitEntity : UnitEntity
             
         }
 
+    }
+
+    public override void Die(EntityBase killer)
+    {
+        base.Die(killer);
     }
 
 

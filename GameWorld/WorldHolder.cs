@@ -15,6 +15,7 @@ using System.Diagnostics;
 using GameWorld.Entities;
 using GameWorld.Projectiles;
 using Shared.GameData.Entities.Settings;
+using GameWorld.Entities.Creeps;
 
 namespace GameWorld;
 
@@ -32,6 +33,11 @@ public partial class WorldHolder : IWorldBroadcaster
 
     // TICK VALUES ==========================================
     private const float FIXED_DELTA_TIME = 1f / 60f; // 0.01666.. Ms (simulation step)
+
+    // A baseline is re-sent for an entity every 120 ticks (2 s) even when
+    // nothing changed. UDP drops packets and the client silently ignores a
+    // delta for an unknown id, so this is the safety net that heals a loss.
+    private const uint BASELINE_RESEND_TICKS = 120;
     private readonly double dtTicks; // QPC step (like delta but in CPU value)
     private readonly double maxAcc; // QPC (max ticks clamp)
     private double _acc; // QPC (copilka)
@@ -45,13 +51,14 @@ public partial class WorldHolder : IWorldBroadcaster
     private Dictionary<uint, PeerSnapshot> _peerIdToSnapshot = new();
     private readonly List<EntityBase> _activeEntities = new();
     private readonly List<EntityBase> _urgentEntities = new();
+    private readonly List<EntityBase> _pendingRemoval = new();
 
 
     // PROJECTILES ============================
     private ProjectileManager _prjManager;
     // CREEPS =====================
-    private float _waveSpawnTime = 180;
-    private float _currentWaveSpawnTime = 180.0f;
+    private float _waveSpawnTime = 60;
+    private float _currentWaveSpawnTime = 60.0f;
 
 
 
@@ -236,6 +243,19 @@ public partial class WorldHolder : IWorldBroadcaster
 
         }
 
+        if(_pendingRemoval.Count > 0)
+        {
+            
+            foreach(var dead in _pendingRemoval)
+            {
+                _activeEntities.Remove(dead);
+                _entityIdToUnit.Remove(dead.EntityId);
+                _urgentEntities.Remove(dead);
+            }
+            _pendingRemoval.Clear();
+
+        }
+
         if(_urgentEntities.Count > 0)
         {
             BuildBaselineSnapshot(urgentSnap: true);
@@ -278,13 +298,16 @@ public partial class WorldHolder : IWorldBroadcaster
             }
         }
 
-        if(_peerIdToUnit.Count > 0 && _broadcaster.HasPeers() && _tick % 60 == 0)
+        if(_peerIdToUnit.Count > 0 && _broadcaster.HasPeers())
         {
+            // Every tick now: the packet only carries entities this peer has not
+            // been told about in the last two seconds, so it is empty most ticks.
             BuildBaselineSnapshot();
             foreach(var pair in _peerIdToSnapshot)
             {
                 if (pair.Value.Packet.Count > 0)
                 {
+                    Console.WriteLine($"[Baseline] tick {_tick} peer {pair.Key} entries {pair.Value.Packet.Count}");
                     _broadcaster.SendToPeer(pair.Key, ref pair.Value.Packet);
                 }
             }
@@ -363,17 +386,31 @@ public partial class WorldHolder : IWorldBroadcaster
                 var entity = usedList[i];
 
 
-            if(snap.WriteIndex >= S2C_WorldSnapshotPacket.MAX_ENTITIES) break;
+            if(snap.WriteIndex >= S2C_WorldSnapshotPacket.MAX_BASELINE) break;
 
 
-            if(entity.CurrentState == EntityStates.Dead) continue;
+            if(entity.CurrentState == EntityStates.Dead)
+            {
+                snap.SentTicks.Remove(entity.EntityId);
+                continue;
+            }
 
 
             bool isAlly = entity.EntityTeam == snap.Entity.EntityTeam;
             bool inRange = Vector3.DistanceSquared(snap.Entity.Position, entity.Position) <= sendRadiusSq;
 
 
-            if (!isAlly && !inRange) continue;
+            if (!isAlly && !inRange)
+            {
+                snap.SentTicks.Remove(entity.EntityId);
+                continue;
+            }
+
+
+            if(snap.SentTicks.TryGetValue(entity.EntityId, out uint sentTick) && _tick - sentTick < BASELINE_RESEND_TICKS)
+            {
+                continue;
+            }
 
 
             ref var b = ref snap.Packet.Baselines[snap.WriteIndex];
@@ -389,6 +426,7 @@ public partial class WorldHolder : IWorldBroadcaster
             b.Team = entity.EntityTeam;
 
             snap.WriteIndex++;
+            snap.SentTicks[entity.EntityId] = (uint)_tick;
         }
         snap.Packet.Count = snap.WriteIndex;
     }
@@ -451,7 +489,7 @@ public partial class WorldHolder : IWorldBroadcaster
             {
                 S2C_SpawnProjectilePacket pck = new()
                 {
-                    CasterId = fullPrj.CasterId,
+                    CasterId = fullPrj.Caster.EntityId,
                     TargetId = fullPrj.TargetId,
                     Speed = fullPrj.Speed,
                     Damage = fullPrj.Damage,
@@ -459,6 +497,11 @@ public partial class WorldHolder : IWorldBroadcaster
                 };
                 _broadcaster.SendToAllPeers(ref pck);
             }
+        };
+
+        unit.OnDie += (killer) =>
+        {
+            
         };
 
     }
@@ -472,7 +515,27 @@ public partial class WorldHolder : IWorldBroadcaster
             {
                 S2C_SpawnProjectilePacket pck = new()
                 {
-                    CasterId = fullPrj.CasterId,
+                    CasterId = fullPrj.Caster.EntityId,
+                    TargetId = fullPrj.TargetId,
+                    Speed = fullPrj.Speed,
+                    Damage = fullPrj.Damage,
+                    ProjectileId = fullPrj.ProjectileId
+                };
+                _broadcaster.SendToAllPeers(ref pck);
+            }
+        };
+
+    }
+
+    private void SubcribeCreepEvents(ServerLineCreepEntity creep)
+    {
+        creep.OnRangeAttackCommited += (prj) =>
+        {
+           if(_prjManager.TrySpawn(prj, out var fullPrj))
+            {
+                S2C_SpawnProjectilePacket pck = new()
+                {
+                    CasterId = fullPrj.Caster.EntityId,
                     TargetId = fullPrj.TargetId,
                     Speed = fullPrj.Speed,
                     Damage = fullPrj.Damage,
@@ -514,33 +577,89 @@ public partial class WorldHolder : IWorldBroadcaster
         _activeEntities.Add(entity);
         _urgentEntities.Add(entity);
 
+        
+        entity.OnDamagedTaked += HandleDamage;
+
     }
     private void RegisterEntity(EntityBase entity, EntityBase entity2)
     {
         
-        _entityIdToUnit.Add(entity.EntityId, entity);
-        _activeEntities.Add(entity);
-        _urgentEntities.Add(entity);
-
-        _entityIdToUnit.Add(entity2.EntityId, entity2);
-        _activeEntities.Add(entity2);
-        _urgentEntities.Add(entity2);
+        RegisterEntity(entity);
+        RegisterEntity(entity2);
 
     }
     private void RegisterEntity(EntityBase entity, EntityBase entity2, EntityBase entity3)
     {
         
-        _entityIdToUnit.Add(entity.EntityId, entity);
-        _activeEntities.Add(entity);
-        _urgentEntities.Add(entity);
+        RegisterEntity(entity);
+        RegisterEntity(entity2);
+        RegisterEntity(entity3);
 
-        _entityIdToUnit.Add(entity2.EntityId, entity2);
-        _activeEntities.Add(entity2);
-        _urgentEntities.Add(entity2);
+    }
 
-        _entityIdToUnit.Add(entity3.EntityId, entity3);
-        _activeEntities.Add(entity3);
-        _urgentEntities.Add(entity3);
+    private void HandleDamage(EntityBase entity, float damage, DamageTypes dmgType, EntityBase attacker)
+    {
+        S2C_DamageNumberPacket pck = new()
+        {
+            VictimId = entity.EntityId,
+            Amount = damage,
+            DmgType = dmgType
+        };
+        
+        if(TryGetPeerOfEntity(entity, out var victimPeer))
+        {
+            _broadcaster.SendToPeer(victimPeer, ref pck);
+        }
+        if(TryGetPeerOfEntity(attacker, out var attackerPeer))
+        {
+            _broadcaster.SendToPeer(attackerPeer, ref pck);
+        }
+
+
+    }
+
+    
+
+    private bool TryGetPeerOfEntity(EntityBase entity, out uint peerId)
+    {
+        
+        foreach(var pair in _peerIdToUnit)
+        {
+            if(!ReferenceEquals(pair.Value, entity)) continue;
+
+            peerId = pair.Key;
+            return true;
+        }
+
+        peerId = 0;
+        return false;
+
+    }
+
+    /// <summary>
+    /// Delete entity on the next tick.
+    /// </summary>
+    /// <param name="entity">Deleatable entity</param>
+    private void UnregisterEntity(EntityBase entity)
+    {
+        _pendingRemoval.Add(entity);
+    }
+
+    public void GiveKillReward(EntityBase killer, int amount)
+    {
+
+        if(killer is not ServerLineCreepEntity && killer is not ServerBuildingEntity)
+        {
+            
+            killer.AddGold(amount);
+            if(TryGetPeerOfEntity(killer, out var peerId))
+            {
+                S2C_GoldUpdatePacket pck = new() { TotalGold = killer.Gold, DeltaGold = amount};
+                _broadcaster.SendToPeer(peerId, ref pck);
+            }
+
+        }
+        
 
     }
 

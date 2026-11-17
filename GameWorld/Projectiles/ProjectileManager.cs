@@ -36,7 +36,12 @@ public class ProjectileManager
                 continue;
             }
 
-            if(!_entities.TryGetValue(prj.TargetId, out var target)) continue;
+            if(!_entities.TryGetValue(prj.TargetId, out var target) || target.CurrentState == EntityStates.Dead)
+            {
+                prj.IsActive = false;
+                i--;
+                continue;
+            }
             if(target is null || target.CurrentState == EntityStates.Dead)
             {
                 prj.IsActive = false;
@@ -55,7 +60,7 @@ public class ProjectileManager
             if(distSquared <= radSquared)
             {
                 
-                target.TakeDamage(prj.Damage, DamageTypes.Physsical, prj.CasterId);
+                target.TakeDamage(prj.Damage, DamageTypes.Physsical, prj.Caster);
                 prj.IsActive = false;
                 i--;
                 continue;
@@ -68,7 +73,7 @@ public class ProjectileManager
             if(stepSquared >= distSquared)
             {
                 
-                target.TakeDamage(prj.Damage, DamageTypes.Physsical, prj.CasterId);
+                target.TakeDamage(prj.Damage, DamageTypes.Physsical, prj.Caster);
                 prj.IsActive = false;
                 i--;
                 continue;

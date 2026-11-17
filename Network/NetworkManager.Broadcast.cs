@@ -43,6 +43,23 @@ public partial class NetworkManager
     }
 
 
+    public void SendToPeer(uint peerId, ref S2C_DamageNumberPacket pck)
+    {
+        Span<byte> buffer = stackalloc byte[S2C_DamageNumberPacket.Size + 2];
+        int length = PacketTranslator.Serialize(PacketTypes.S2C_DamageNumber, buffer, ref pck);
+
+        SendTo(peerId, buffer[..length]);
+    }
+
+    public void SendToPeer(uint peerId, ref S2C_GoldUpdatePacket pck)
+    {
+        Span<byte> buffer = stackalloc byte[64];
+        int length = PacketTranslator.Serialize(PacketTypes.S2C_GoldUpdate, buffer, ref pck);
+
+        SendTo(peerId, buffer[..length]);
+    }
+
+
     public void SendToAllPeers(ref S2C_WorldSnapshotPacket pck)
     {
         

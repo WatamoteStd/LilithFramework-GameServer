@@ -1,11 +1,13 @@
 
+using Shared.GameData.Entities.Classes;
+
 namespace GameWorld.Projectiles;
 
 public struct ServerProjectile
 {
     
     public ushort ProjectileId;
-    public ushort CasterId;
+    public EntityBase Caster;
     public ushort TargetId;
     public float PositionX;
     public float PositionZ;

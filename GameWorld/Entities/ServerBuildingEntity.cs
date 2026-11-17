@@ -45,6 +45,7 @@ public class ServerBuildingEntity : EntityBase
     {
         _curScanCooldown -= deltaTime;
         _curReload -= deltaTime;
+        Regenerate(deltaTime);
         
         switch(CurrentState)
         {
@@ -84,13 +85,13 @@ public class ServerBuildingEntity : EntityBase
                     {
                         var prj = new ServerProjectile()
                         {
-                            CasterId = EntityId,
+                            Caster = this,
                             TargetId = _currentTarget.EntityId,
                             PositionX = Position.X,
                             PositionZ = Position.Z,
-                            Speed = 10.0f,
+                            Speed = 14.0f,
                             Damage = this.Damage,
-                            Radius = 0.175f,
+                            Radius = 1.2f,
                             IsActive = true
                         };
                         OnAttackCommited?.Invoke(prj);
