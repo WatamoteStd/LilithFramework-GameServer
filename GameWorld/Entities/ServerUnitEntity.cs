@@ -1,10 +1,13 @@
 using System.Numerics;
+using GameWorld.Items.Inventory;
 using GameWorld.Projectiles;
 using Shared.GameData;
 using Shared.GameData.Entities;
 using Shared.GameData.Entities.Classes;
 using Shared.GameData.Units;
 using Shared.GameData.Units.Property;
+using Shared.GameData.Items;
+using Shared.Packets.PacketContent;
 
 namespace GameWorld.Entities;
 
@@ -12,11 +15,15 @@ public class ServerUnitEntity : UnitEntity
 {
 
     public event Action<ServerProjectile>? OnRangeAttackCommited;
+    public event Action<float, float>? OnGoldChanged;
+
+    private ServerEntityInventory _inventory = new(6);
 
     public ServerUnitEntity(ushort entityId, Vector3 spawnPos, MatchTeam team, HeroId hero = HeroId.None, byte rotation = 0) 
         : base (entityId, spawnPos, team, hero, rotation)
     {
         
+        _inventory.OnChanged += RecalculateAllStats;
 
     }
 
@@ -183,9 +190,73 @@ public class ServerUnitEntity : UnitEntity
 
     }
 
+    public void RecalculateAllStats()
+    {
+        
+        float finMaxHealth = _dllData.BaseHealth;
+        float finDamage = _dllData.Damage;
+        float finHealthRegen = _dllData.HealthRegen;
+        float finArmor = _dllData.Armor;
+
+        foreach(var mod in _inventory.GetStatModifiers())
+        {
+
+            float val = (mod.Action == ItemStatAction.Increase) ? mod.Value : -mod.Value;
+
+            if(mod.Action == ItemStatAction.Multiply || mod.Action == ItemStatAction.Divide) 
+                continue;
+
+            switch(mod.Stat)
+            {
+                
+                case StatType.Health:
+                    finMaxHealth += val;
+                break;  
+                case StatType.HealthRegen:
+                    finHealthRegen += val;
+                break;
+                case StatType.Damage:
+                    finDamage += val;
+                break; 
+                case StatType.Armor:
+                    finArmor += val;
+                break;
+
+            }
+
+
+        }
+
+        float healthDif = finMaxHealth - MaxHealth;
+
+        _maxHealth = finMaxHealth;
+        Health += healthDif;
+        Damage = finDamage;
+        Armor = finArmor;
+        HealthRegen = finHealthRegen;
+
+        if(Health > MaxHealth)
+        {
+            Health = MaxHealth;
+        }
+
+    }
+
+    // INVENROTY TRANS
+    public bool TryAddItem(ItemId item) => _inventory.TryAddItem(item);
+    public bool TryRemoveItem(ItemId item) => _inventory.TryRemoveItem(item);
+    public bool TryRemoveItem(byte slot) => _inventory.TryRemoveItem(slot);
+
     public override void Die(EntityBase killer)
     {
         base.Die(killer);
+    }
+
+    public override void ChangeGold(float value, ItemStatAction action)
+    {
+        base.ChangeGold(value, action);
+        
+        OnGoldChanged?.Invoke(Gold, value);
     }
 
 

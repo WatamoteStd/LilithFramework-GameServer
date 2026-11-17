@@ -16,6 +16,8 @@ using GameWorld.Entities;
 using GameWorld.Projectiles;
 using Shared.GameData.Entities.Settings;
 using GameWorld.Entities.Creeps;
+using Shared.Packets.PacketContent.Items;
+using Shared.GameData.Items;
 
 namespace GameWorld;
 
@@ -230,6 +232,51 @@ public partial class WorldHolder : IWorldBroadcaster
                         if(attacker == target) continue;
 
                         attacker.SetAttackTarget(target);
+
+                    }
+                    break;
+
+                    case PacketTypes.C2S_BuyItemRequest:
+                    {
+                        
+                        if(cmd.PayloadLength == 0)
+                        {
+                            ArrayPool<byte>.Shared.Return(cmd.Payload);
+                            continue;
+                        }
+
+                        if (!_peerIdToUnit.TryGetValue(cmd.PeerId, out var player))
+                        {
+                            Console.WriteLine($"[WorldHolder] Shop : Can't find Player. PeerId:{cmd.PeerId}");
+                            ArrayPool<byte>.Shared.Return(cmd.Payload);
+                            continue;
+                        }
+
+                        C2S_BuyItemRequestPacket pck = default;
+                        PacketTranslator.Read(cmd.Payload.AsSpan(2, cmd.PayloadLength -2), ref pck);
+                        ArrayPool<byte>.Shared.Return(cmd.Payload);
+
+                        if(!ItemsLibrary.TryGetItem(pck.Item, out var itemData))
+                        {
+                            Console.WriteLine($"[Shop] Can't find item with id:{(ushort)pck.Item}");
+                            continue;
+                        }
+
+                        if((player.Gold + 0.1f) < itemData.Cost)
+                        {
+                            Console.WriteLine($"[Shop] PeerId:{cmd.PeerId} not enought gold! Need:{itemData.Cost} gold.");
+                            continue;
+                        }
+
+                        if(!player.TryAddItem(pck.Item))
+                        {
+                            
+                            Console.WriteLine($"[Shop] PeerId:{cmd.PeerId} inventory is full. ");
+                            continue;
+
+                        }
+
+                        player.ChangeGold(itemData.Cost, ItemStatAction.Decrease);
 
                     }
                     break;
@@ -482,6 +529,7 @@ public partial class WorldHolder : IWorldBroadcaster
 }
     private void SubscribePlayerEvents(ServerUnitEntity unit)
     {
+        TryGetPeerOfEntity(unit, out var peerId);
         
         unit.OnRangeAttackCommited += (prj) =>
         {
@@ -499,9 +547,12 @@ public partial class WorldHolder : IWorldBroadcaster
             }
         };
 
-        unit.OnDie += (killer) =>
+        unit.OnGoldChanged += (total, delta) =>
         {
+            S2C_GoldUpdatePacket pck = new() { DeltaGold = delta, TotalGold = total};
             
+            _broadcaster.SendToPeer(peerId, ref pck);
+
         };
 
     }
@@ -651,12 +702,7 @@ public partial class WorldHolder : IWorldBroadcaster
         if(killer is not ServerLineCreepEntity && killer is not ServerBuildingEntity)
         {
             
-            killer.AddGold(amount);
-            if(TryGetPeerOfEntity(killer, out var peerId))
-            {
-                S2C_GoldUpdatePacket pck = new() { TotalGold = killer.Gold, DeltaGold = amount};
-                _broadcaster.SendToPeer(peerId, ref pck);
-            }
+            killer.ChangeGold(amount, ItemStatAction.Increase);
 
         }
         
