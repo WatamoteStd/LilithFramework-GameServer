@@ -8,6 +8,7 @@ using Shared.GameData.Units;
 using Shared.GameData.Units.Property;
 using Shared.GameData.Items;
 using Shared.Packets.PacketContent;
+using Shared.Packets.PacketContent.Items;
 
 namespace GameWorld.Entities;
 
@@ -15,7 +16,10 @@ public class ServerUnitEntity : UnitEntity
 {
 
     public event Action<ServerProjectile>? OnRangeAttackCommited;
-    public event Action<float, float>? OnGoldChanged;
+    public event Action<float, float, ItemStatAction, ushort>? OnGoldChanged;
+    public event Action<S2C_InvetorySnapshotPacket>? OnInventoryChanged;
+    public void ResendInventory() => InventoryChanged();
+
 
     private ServerEntityInventory _inventory = new(6);
 
@@ -23,8 +27,9 @@ public class ServerUnitEntity : UnitEntity
         : base (entityId, spawnPos, team, hero, rotation)
     {
         
-        _inventory.OnChanged += RecalculateAllStats;
-
+        _inventory.OnChanged += InventoryChanged;
+        GoldReward = 150;
+        
     }
 
     public override void Update(float deltaTime)
@@ -36,8 +41,8 @@ public class ServerUnitEntity : UnitEntity
             if(_curRespawnTime <= 0.0f)
             {
                 Respawn();
-                return;
             }
+            return;
         }
 
         Regenerate(deltaTime);
@@ -154,13 +159,13 @@ public class ServerUnitEntity : UnitEntity
     {
         
         _curWindUpTime += delta;
-        if(_curWindUpTime >= _windUpTime)
+        if(_curWindUpTime >= EffectiveWindUpTime)
         {
             
             if(_attackTarget == null) return;
             if(!IsInAttackRange(_attackTarget))
             {
-                _curWindUpTime = _windUpTime;
+                _curWindUpTime = EffectiveWindUpTime;
                 return;
             }
 
@@ -184,7 +189,7 @@ public class ServerUnitEntity : UnitEntity
             }
 
             _curWindUpTime = 0;
-            _currentAttackReload = BasicAttackTime;
+            _currentAttackReload = AttackInterval;
             
         }
 
@@ -197,6 +202,7 @@ public class ServerUnitEntity : UnitEntity
         float finDamage = _dllData.Damage;
         float finHealthRegen = _dllData.HealthRegen;
         float finArmor = _dllData.Armor;
+        float finAttackSpeed = 100f;
 
         foreach(var mod in _inventory.GetStatModifiers())
         {
@@ -221,6 +227,9 @@ public class ServerUnitEntity : UnitEntity
                 case StatType.Armor:
                     finArmor += val;
                 break;
+                case StatType.AttackSpeed:
+                    finAttackSpeed += val;
+                break;
 
             }
 
@@ -234,6 +243,7 @@ public class ServerUnitEntity : UnitEntity
         Damage = finDamage;
         Armor = finArmor;
         HealthRegen = finHealthRegen;
+        AttackSpeed = finAttackSpeed;
 
         if(Health > MaxHealth)
         {
@@ -246,6 +256,7 @@ public class ServerUnitEntity : UnitEntity
     public bool TryAddItem(ItemId item) => _inventory.TryAddItem(item);
     public bool TryRemoveItem(ItemId item) => _inventory.TryRemoveItem(item);
     public bool TryRemoveItem(byte slot) => _inventory.TryRemoveItem(slot);
+    public bool TrySwapItems(byte from, byte to) => _inventory.TrySwapItems(from, to);
 
     public override void Die(EntityBase killer)
     {
@@ -254,9 +265,42 @@ public class ServerUnitEntity : UnitEntity
 
     public override void ChangeGold(float value, ItemStatAction action)
     {
+
+        ChangeGold(value, action, 0);
+
+    }
+
+    /// <summary>
+    /// Same as the base version plus where the money came from: the dead creep
+    /// id for a kill reward, 0 for anything else. The client uses it to throw
+    /// the coin burst from the corpse instead of the hero's feet.
+    /// </summary>
+    public void ChangeGold(float value, ItemStatAction action, ushort sourceId)
+    {
+        
         base.ChangeGold(value, action);
         
-        OnGoldChanged?.Invoke(Gold, value);
+        OnGoldChanged?.Invoke(Gold, value, action, sourceId);
+
+    }
+
+    private void InventoryChanged()
+    {
+        
+        RecalculateAllStats();
+        S2C_InvetorySnapshotPacket pck = new() { ItemSlots = new ItemId[_inventory.Capacity]};
+
+        for(int i = 0; i < _inventory.Capacity; i++)
+        {
+            
+            var item = _inventory.GetItem(i);
+            pck.ItemSlots[i] = item;
+
+        }
+
+        OnInventoryChanged?.Invoke(pck);
+
+
     }
 
 

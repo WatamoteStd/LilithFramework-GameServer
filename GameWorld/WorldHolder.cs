@@ -45,7 +45,7 @@ public partial class WorldHolder : IWorldBroadcaster
     private double _acc; // QPC (copilka)
     private long _prev; // QPC 
     private readonly Stopwatch _clock = new();
-    private long _tick = 0; 
+    private long _tick = 0;
 
 
     // NETWORKING ==============================================
@@ -59,6 +59,10 @@ public partial class WorldHolder : IWorldBroadcaster
     // PROJECTILES ============================
     private ProjectileManager _prjManager;
     // CREEPS =====================
+    private float _goldTotalTime = 2.0f;
+    private float _goldCurrentTime = 2.0f;
+    private float _goldValue = 1.0f;
+
     private float _waveSpawnTime = 60;
     private float _currentWaveSpawnTime = 60.0f;
 
@@ -281,6 +285,32 @@ public partial class WorldHolder : IWorldBroadcaster
                     }
                     break;
 
+                    case PacketTypes.C2S_ItemSwapRequest:
+                    {
+                        
+                        if(cmd.PayloadLength < 4)
+                        {
+                            ArrayPool<byte>.Shared.Return(cmd.Payload);
+                            continue;
+                        }
+
+                        if (!_peerIdToUnit.TryGetValue(cmd.PeerId, out var player))
+                        {
+                            Console.WriteLine($"[WorldHolder] Shop : Can't find Player. PeerId:{cmd.PeerId}");
+                            ArrayPool<byte>.Shared.Return(cmd.Payload);
+                            continue;
+                        }
+
+                        C2S_ItemSwapRequestPacket pck = default;
+                        PacketTranslator.Read(cmd.Payload.AsSpan(2, cmd.PayloadLength - 2), ref pck);
+                        ArrayPool<byte>.Shared.Return(cmd.Payload);
+
+                        player.TrySwapItems(pck.From, pck.To);
+                        player.ResendInventory();
+
+                    }
+                    break;
+
                     default:
                         Console.WriteLine($"[World] Unhandled cmd: {cmd.Type}");
                         if(cmd.Payload is not null) ArrayPool<byte>.Shared.Return(cmd.Payload);
@@ -329,6 +359,20 @@ public partial class WorldHolder : IWorldBroadcaster
         {
             SpawnCreepWave();
             _currentWaveSpawnTime = _waveSpawnTime;
+        }
+
+        _goldCurrentTime -= deltaTime;
+        if(_goldCurrentTime <= 0)
+        {
+            
+            foreach(var player in _peerIdToUnit.Values)
+            {
+                
+                player.ChangeGold(_goldValue, ItemStatAction.Increase);
+                _goldCurrentTime = _goldTotalTime;
+
+            }
+
         }
 
         _tick++;
@@ -547,12 +591,28 @@ public partial class WorldHolder : IWorldBroadcaster
             }
         };
 
-        unit.OnGoldChanged += (total, delta) =>
+        unit.OnGoldChanged += (total, delta, action, sourceId) =>
         {
-            S2C_GoldUpdatePacket pck = new() { DeltaGold = delta, TotalGold = total};
+            S2C_GoldUpdatePacket pck = new()
+            {
+                TotalGold = total,
+                DeltaGold = delta,
+                Action = action,
+                SourceId = sourceId
+            };
             
             _broadcaster.SendToPeer(peerId, ref pck);
 
+        };
+
+        unit.OnInventoryChanged += (pck) =>
+        {
+            _broadcaster.SendToPeer(peerId, ref pck);  
+        };
+
+        unit.OnDie += (killer) =>
+        {
+            GiveKillReward(killer, unit.GoldReward);
         };
 
     }
@@ -696,16 +756,20 @@ public partial class WorldHolder : IWorldBroadcaster
         _pendingRemoval.Add(entity);
     }
 
-    public void GiveKillReward(EntityBase killer, int amount)
+    public void GiveKillReward(EntityBase killer, int amount, ushort sourceId = 0)
     {
 
-        if(killer is not ServerLineCreepEntity && killer is not ServerBuildingEntity)
-        {
-            
-            killer.ChangeGold(amount, ItemStatAction.Increase);
+        if(killer is null) return;
+        if(killer is ServerLineCreepEntity || killer is ServerBuildingEntity) return;
 
+        // Only a player has a wallet and a peer to tell about it.
+        if(killer is ServerUnitEntity unit)
+        {
+            unit.ChangeGold(amount, ItemStatAction.Increase, sourceId);
+            return;
         }
-        
+
+        killer.ChangeGold(amount, ItemStatAction.Increase);
 
     }
 

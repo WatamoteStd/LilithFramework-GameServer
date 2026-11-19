@@ -59,12 +59,12 @@ public partial class WorldHolder
         darkCreep.OnDie += (killer) =>
         {
             UnregisterEntity(darkCreep);
-            GiveKillReward(killer, darkCreep.GoldReward);
+            GiveKillReward(killer, darkCreep.GoldReward, darkCreep.EntityId);
         };
         lightCreep.OnDie += (killer) =>
         {
             UnregisterEntity(lightCreep);
-            GiveKillReward(killer, lightCreep.GoldReward);
+            GiveKillReward(killer, lightCreep.GoldReward, lightCreep.EntityId);
         };
 
     }

@@ -191,13 +191,13 @@ public class ServerLineCreepEntity : UnitEntity
     {
         
         _curWindUpTime += delta;
-        if(_curWindUpTime >= _windUpTime)
+        if(_curWindUpTime >= EffectiveWindUpTime)
         {
             
             if(_attackTarget == null) return;
             if(!IsInAttackRange(_attackTarget))
             {
-                _curWindUpTime = _windUpTime;
+                _curWindUpTime = EffectiveWindUpTime;
                 return;
             }
 
@@ -221,7 +221,7 @@ public class ServerLineCreepEntity : UnitEntity
             }
 
             _curWindUpTime = 0;
-            _currentAttackReload = BasicAttackTime;
+            _currentAttackReload = AttackInterval;
             
         }
     }

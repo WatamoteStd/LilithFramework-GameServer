@@ -39,6 +39,7 @@ public class ServerBuildingEntity : EntityBase
         CurrentState = EntityStates.Idle;
         _findTarget = findTarget;
         TowerRole = towerRole;
+
     }
 
     public override void Update(float deltaTime)
@@ -96,7 +97,7 @@ public class ServerBuildingEntity : EntityBase
                         };
                         OnAttackCommited?.Invoke(prj);
 
-                        _curReload = BasicAttackTime;
+                        _curReload = AttackInterval;
 
 
                     }

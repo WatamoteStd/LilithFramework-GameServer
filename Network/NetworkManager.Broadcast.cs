@@ -1,6 +1,7 @@
 
 using Shared.Packets;
 using Shared.Packets.PacketContent;
+using Shared.Packets.PacketContent.Items;
 using Shared.Packets.UDP;
 
 namespace Network;
@@ -55,6 +56,13 @@ public partial class NetworkManager
     {
         Span<byte> buffer = stackalloc byte[64];
         int length = PacketTranslator.Serialize(PacketTypes.S2C_GoldUpdate, buffer, ref pck);
+
+        SendTo(peerId, buffer[..length]);
+    }
+    public void SendToPeer(uint peerId, ref S2C_InvetorySnapshotPacket pck)
+    {
+        Span<byte> buffer = stackalloc byte[64];
+        int length = PacketTranslator.Serialize(PacketTypes.S2C_InvetorySnapshot, buffer, ref pck);
 
         SendTo(peerId, buffer[..length]);
     }

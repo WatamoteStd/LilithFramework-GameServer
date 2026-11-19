@@ -8,14 +8,18 @@ public class ServerEntityInventory
     public event Action? OnChanged;
     private readonly ServerItem[] _slots;
     private byte _freeSlots;
+    private int _capacity;
     
     public ServerEntityInventory(byte slotCount)
     {
         
         _slots = new ServerItem[slotCount];
         _freeSlots = slotCount;
+        _capacity = slotCount;
 
     }
+
+    public int Capacity => _capacity;
 
     public bool TryAddItem(ItemId item)
     {
@@ -89,6 +93,26 @@ public class ServerEntityInventory
         return false;
 
 
+    }
+
+    public bool TrySwapItems(byte from, byte to)
+    {
+        
+        if(from < 0 || from >= _slots.Length) return false;
+        if(to < 0 || to >= _slots.Length) return false;
+        if(from == to) return false;
+
+        (_slots[from], _slots[to]) = (_slots[to], _slots[from]);
+        return true;
+
+    }
+
+    public ItemId GetItem(int slot)
+    {
+        if(slot >= _slots.Length) return ItemId.None;
+        if(_slots[slot] != null) return _slots[slot].Item;
+
+        return ItemId.None;
     }
 
     public IEnumerable<StatModifier> GetStatModifiers()
