@@ -40,6 +40,10 @@ public static class MapConstants
 
     public static readonly Vector3 LIGHT_SPAWN = new Vector3(-170, 0, 170);
     public static readonly Vector3 DARK_SPAWN = new Vector3(170, 0, -170);
+    
+
+    public static readonly Vector3 DARK_THRONE = new Vector3(158, 0, -158);
+    public static readonly Vector3 LIGHT_THRONE = new Vector3(-158, 0, 158);
 
 
     // CREEPS

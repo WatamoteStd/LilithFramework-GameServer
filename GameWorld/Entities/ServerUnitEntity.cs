@@ -4,11 +4,13 @@ using GameWorld.Projectiles;
 using Shared.GameData;
 using Shared.GameData.Entities;
 using Shared.GameData.Entities.Classes;
+using Shared.GameData.Entities.StatusEffects;
 using Shared.GameData.Units;
 using Shared.GameData.Units.Property;
 using Shared.GameData.Items;
 using Shared.Packets.PacketContent;
 using Shared.Packets.PacketContent.Items;
+using Shared.GameData.Entities.StatusEffects.Property;
 
 namespace GameWorld.Entities;
 
@@ -29,7 +31,9 @@ public class ServerUnitEntity : UnitEntity
         
         _inventory.OnChanged += InventoryChanged;
         GoldReward = 150;
-        
+
+        RecalculateAllStats();
+
     }
 
     public override void Update(float deltaTime)
@@ -48,6 +52,32 @@ public class ServerUnitEntity : UnitEntity
         Regenerate(deltaTime);
 
         _currentAttackReload -= deltaTime;
+
+
+        foreach(var effect in StatusEffects)
+        {
+
+            if(effect.Data.IsPersistant) continue;
+
+            effect.Remaining -= deltaTime;
+            if(effect.Remaining <= 0)
+            {
+                _deletableEffects.Add(effect);
+            }
+        }
+
+        if(_deletableEffects.Count > 0)
+        {
+            
+            foreach(var effect in _deletableEffects)
+            {
+                StatusEffects.Remove(effect);
+            }
+            RecalculateAllStats();
+            _deletableEffects.Clear();
+
+        }
+
         
         switch(CurrentState)
         {
@@ -189,66 +219,133 @@ public class ServerUnitEntity : UnitEntity
             }
 
             _curWindUpTime = 0;
-            _currentAttackReload = AttackInterval;
+            _currentAttackReload = MathF.Max(0f, AttackInterval - EffectiveWindUpTime);
             
         }
 
     }
 
-    public void RecalculateAllStats()
+    public override void RecalculateAllStats()
     {
         
         float finMaxHealth = _dllData.BaseHealth;
         float finDamage = _dllData.Damage;
         float finHealthRegen = _dllData.HealthRegen;
         float finArmor = _dllData.Armor;
+        float finMaxMana = _dllData.BaseMana;
+        float finManaRegen = _dllData.ManaRegen;
+        float finAttackRange = _dllData.AttackRange;
+        float finMoveSpeed = _dllData.MoveSpeed;
+
         float finAttackSpeed = 100f;
 
-        foreach(var mod in _inventory.GetStatModifiers())
+
+        List<StatModifier> mods = new();
+        mods.AddRange(_inventory.GetStatModifiers());
+
+        foreach(var stat in StatusEffects)
         {
+            if(stat.Data.Type != StatusEffectType.StatModify) continue;
+            mods.Add(stat.Data.Modifier);
+        }
 
-            float val = (mod.Action == ItemStatAction.Increase) ? mod.Value : -mod.Value;
-
-            if(mod.Action == ItemStatAction.Multiply || mod.Action == ItemStatAction.Divide) 
-                continue;
+        foreach(var mod in mods)
+        {
+            
+            if(mod.Action == ItemStatAction.Multiply || mod.Action == ItemStatAction.Divide) continue;
+            float val = mod.Action == ItemStatAction.Increase ? mod.Value : -mod.Value;
 
             switch(mod.Stat)
             {
                 
                 case StatType.Health:
                     finMaxHealth += val;
-                break;  
+                break;
                 case StatType.HealthRegen:
                     finHealthRegen += val;
                 break;
-                case StatType.Damage:
-                    finDamage += val;
-                break; 
+                case StatType.Mana:
+                    finMaxMana += val;
+                break;
+                case StatType.ManaRegen:
+                    finManaRegen += val;
+                break;
                 case StatType.Armor:
                     finArmor += val;
+                break;
+                case StatType.AttackRange:
+                    finAttackRange += val;
                 break;
                 case StatType.AttackSpeed:
                     finAttackSpeed += val;
                 break;
+                case StatType.Damage:
+                    finDamage += val;
+                break;
+                case StatType.MoveSpeed:
+                    finMoveSpeed += val;
+                break;
 
             }
 
+        }
+
+        foreach(var mod in mods)
+        {
+            
+            if(mod.Action == ItemStatAction.Increase || mod.Action == ItemStatAction.Decrease) continue;
+            float mult = mod.Action == ItemStatAction.Multiply ? mod.Value : 1 / mod.Value;
+
+            switch(mod.Stat)
+            {
+                
+                case StatType.Health:
+                    finMaxHealth *= mult;
+                break;
+                case StatType.HealthRegen:
+                    finHealthRegen *= mult;
+                break;
+                case StatType.Mana:
+                    finMaxMana *= mult;
+                break;
+                case StatType.ManaRegen:
+                    finManaRegen *= mult;
+                break;
+                case StatType.Armor:
+                    finArmor *= mult;
+                break;
+                case StatType.AttackRange:
+                    finAttackRange *= mult;
+                break;
+                case StatType.AttackSpeed:
+                    finAttackSpeed *= mult;
+                break;
+                case StatType.Damage:
+                    finDamage *= mult;
+                break;
+                case StatType.MoveSpeed:
+                    finMoveSpeed *= mult;
+                break;
+
+            }
 
         }
 
+        
         float healthDif = finMaxHealth - MaxHealth;
+        float manaDif = finMaxMana - MaxMana;
 
         _maxHealth = finMaxHealth;
+        _maxMana = finMaxMana;
         Health += healthDif;
+        Mana += manaDif;
         Damage = finDamage;
         Armor = finArmor;
         HealthRegen = finHealthRegen;
+        ManaRegen = finManaRegen;
+        AttackRange = finAttackRange;
+        Speed = finMoveSpeed;
         AttackSpeed = finAttackSpeed;
-
-        if(Health > MaxHealth)
-        {
-            Health = MaxHealth;
-        }
 
     }
 

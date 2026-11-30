@@ -46,6 +46,7 @@ public partial class WorldHolder : IWorldBroadcaster
     private long _prev; // QPC 
     private readonly Stopwatch _clock = new();
     private long _tick = 0;
+    private volatile bool _gameEnd = false;
 
 
     // NETWORKING ==============================================
@@ -84,6 +85,7 @@ public partial class WorldHolder : IWorldBroadcaster
         _clock.Start();
 
         SpawnTowers();
+        SpawnThrones();
         SpawnCreepWave();
 
         _isRunning = true;
@@ -320,6 +322,12 @@ public partial class WorldHolder : IWorldBroadcaster
 
         }
 
+        // NOT UPDATING WORLD IF GAME ENDS BUT CONTINUE ACCEPTING PACKETS FROM PLAYERS
+        // (for chat, or smth in future. can be changed by fixing subc to ServerThroneEntity.OnDie()) 
+        // - line 666
+        if(_gameEnd) return; 
+
+
         if(_pendingRemoval.Count > 0)
         {
             
@@ -391,14 +399,13 @@ public partial class WorldHolder : IWorldBroadcaster
 
         if(_peerIdToUnit.Count > 0 && _broadcaster.HasPeers())
         {
-            // Every tick now: the packet only carries entities this peer has not
-            // been told about in the last two seconds, so it is empty most ticks.
+
             BuildBaselineSnapshot();
             foreach(var pair in _peerIdToSnapshot)
             {
                 if (pair.Value.Packet.Count > 0)
                 {
-                    Console.WriteLine($"[Baseline] tick {_tick} peer {pair.Key} entries {pair.Value.Packet.Count}");
+                    //Console.WriteLine($"[Baseline] tick {_tick} peer {pair.Key} entries {pair.Value.Packet.Count}");
                     _broadcaster.SendToPeer(pair.Key, ref pair.Value.Packet);
                 }
             }
@@ -656,6 +663,14 @@ public partial class WorldHolder : IWorldBroadcaster
             }
         };
 
+    }
+
+    private void SubcribeThroneEvent(ServerThroneEntity throne)
+    {
+        throne.OnDie += (killer) =>
+        {
+            _gameEnd = true;
+        };
     }
 
     private EntityBase? FindClosesEnemy(Vector3 pos, float range, MatchTeam myTeam)

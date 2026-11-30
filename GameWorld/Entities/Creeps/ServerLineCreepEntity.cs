@@ -221,7 +221,7 @@ public class ServerLineCreepEntity : UnitEntity
             }
 
             _curWindUpTime = 0;
-            _currentAttackReload = AttackInterval;
+            _currentAttackReload = MathF.Max(0f, AttackInterval - EffectiveWindUpTime);
             
         }
     }

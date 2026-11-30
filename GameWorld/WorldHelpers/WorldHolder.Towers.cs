@@ -33,6 +33,29 @@ public partial class WorldHolder
 
     }
 
+    public void SpawnThrones()
+    {
+        
+        SpawnTeamThrone(MatchTeam.Dark, MapConstants.DARK_THRONE);
+        SpawnTeamThrone(MatchTeam.Light, MapConstants.LIGHT_THRONE);
+
+    }
+
+    private void SpawnTeamThrone(MatchTeam team, Vector3 pos)
+    {
+        
+        var throne = new ServerThroneEntity( 
+            entityId: _nextEntityId++,
+            spawnPos: pos,
+            team: team,
+            unit: HeroId.Throne
+        );
+
+        RegisterEntity(throne);
+        SubcribeThroneEvent(throne);
+
+    }
+
     private void SpawnTowerLine(MatchTeam team, Vector3 t1Pos, Vector3 t2Pos, Vector3 t3Pos)
     {
 
